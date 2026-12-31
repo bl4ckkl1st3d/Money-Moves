@@ -144,6 +144,7 @@ The 12-to-16 step is the only small jump, because it is a utility tier. Every hi
 | Imports page | `./pages/Imports.jsx` | CSV import, CSV export/backup (`./data/exportCsv.js`, same columns as the importer), local-mode reset | |
 | Forecast page | `./pages/Forecast.jsx` + `./lib/forecast.js` | Projected balance, this month vs a normal month, category pace. Averages of the last ≤6 complete months; shares account selection with the Dashboard (`./hooks/useAccountSelection.js`). | |
 | `NatureWidget` | `./components/dashboard/NatureWidget.jsx` + `./lib/nature.js` | Dashboard "Nature of Spending": Must/Need/Want stacked bars per month, top categories; own range (rolling 3/6/12 months, this year). Must/Need/Want defaults live in `natureOf()` in `./data/seed.js`. | |
+| `EditableGrid` + `useDashboardLayout` | `./components/dashboard/EditableGrid.jsx`, `./hooks/useDashboardLayout.js` | Dashboard "Customize dashboard" mode: drag (@dnd-kit), ← →, hide/show, reset; saved under `mm-dashboard-layout`. To add a card: add it to `CARDS` in `Dashboard.jsx` (new ids appear automatically for everyone). | |
 | `AppRoutes` | `./routes.jsx` | The one route list, shared by `App.jsx` and the preview. Add pages here and to `nav-items.js`. | |
 | `useData`, `usePeriodTransactions` | `./hooks/…` | **All data access.** Accounts, categories, balance, actions; live transactions for a period. Never import `firebase/firestore` in components. | |
 | `describeRecord` | `./lib/records.js` | "Food · Jabee" / "Transfer · Cash → Bybit" | |

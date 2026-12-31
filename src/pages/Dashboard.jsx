@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
-import { Pencil, Plus, TriangleAlert, Wallet } from 'lucide-react'
+import { Check, Eye, LayoutGrid, Pencil, Plus, RotateCcw, TriangleAlert, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -20,6 +20,8 @@ import usePeriodTransactions from '../hooks/usePeriodTransactions.js'
 import useAccountSelection from '../hooks/useAccountSelection.js'
 import AccountDialog from '../components/AccountDialog.jsx'
 import NatureWidget from '../components/dashboard/NatureWidget.jsx'
+import EditableGrid from '../components/dashboard/EditableGrid.jsx'
+import useDashboardLayout from '../hooks/useDashboardLayout.js'
 import { formatBalance } from '../lib/format.js'
 import { periodFor } from '../lib/period.js'
 import PeriodPicker from '../components/PeriodPicker.jsx'
@@ -28,6 +30,18 @@ import { dashboardStats } from '../lib/transactions.js'
 // Reference layout: account strip → period switcher → widget grid.
 // Widgets are 3-up on desktop, 2-up on tablets and 1-up on phones (DESIGN.md §6 exception).
 const GRID = 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3'
+
+// Every dashboard card, in default order. Ids are stored in the saved layout: don't rename them.
+const CARDS = [
+  { id: 'overview', title: 'Overview' },
+  { id: 'trend', title: 'Balance Trend' },
+  { id: 'expenses', title: 'Expenses Structure' },
+  { id: 'calendar', title: 'Spending calendar' },
+  { id: 'records', title: 'Last records' },
+  { id: 'nature', title: 'Nature of Spending' },
+]
+const CARD_IDS = CARDS.map((c) => c.id)
+const titleOf = (id) => CARDS.find((c) => c.id === id)?.title ?? id
 
 function AccountsStrip({ accounts, loading, selected, onToggle, onSelectAll, onEdit }) {
   if (loading) {
@@ -96,6 +110,14 @@ function AccountsStrip({ accounts, loading, selected, onToggle, onSelectAll, onE
   )
 }
 
+const SKELETONS = {
+  overview: OverviewSkeleton,
+  trend: BalanceTrendSkeleton,
+  expenses: ExpensesSkeleton,
+  calendar: SpendingCalendarSkeleton,
+  records: RecordsSkeleton,
+}
+
 // Firestore error codes that mean "the project isn't set up yet", with what to do about it.
 const SETUP_HINTS = {
   'permission-denied': 'Firestore refused access. Publish the rules from firestore.rules in Firebase Console → Firestore Database → Rules.',
@@ -128,6 +150,8 @@ export default function Dashboard() {
   const data = useData()
   const [period, setPeriod] = useState(() => periodFor('month'))
   const [accountDialog, setAccountDialog] = useState({ open: false, account: null })
+  const layout = useDashboardLayout(CARD_IDS)
+  const [editing, setEditing] = useState(false)
 
   const activeAccounts = useMemo(() => data.accounts.filter((a) => !a.archived), [data.accounts])
   const { selected, toggle, selectAll } = useAccountSelection(activeAccounts)
@@ -172,32 +196,74 @@ export default function Dashboard() {
 
       <PeriodPicker period={period} onChange={setPeriod} />
 
+      {editing && (
+        <div className="sticky top-16 z-40 flex flex-wrap items-center gap-2 rounded-lg border-2 border-accent bg-surface p-2 pl-4">
+          <p className="min-w-0 flex-1 font-semibold">Drag the grip or use the arrows to move cards. Hide the ones you don&apos;t need.</p>
+          {layout.isCustom && (
+            <Button variant="ghost" className="h-10" onClick={layout.reset}>
+              <RotateCcw className="size-4" aria-hidden="true" /> Reset
+            </Button>
+          )}
+          <Button className="h-10 bg-accent px-4 text-ink hover:bg-accent/90" onClick={() => setEditing(false)}>
+            <Check className="size-4" aria-hidden="true" /> Done
+          </Button>
+        </div>
+      )}
+
       {error ? (
         <LoadError error={data.error || txError} />
       ) : loading ? (
         <div className={GRID} aria-busy="true" aria-label="Loading dashboard">
-          <OverviewSkeleton />
-          <BalanceTrendSkeleton />
-          <ExpensesSkeleton />
-          <SpendingCalendarSkeleton />
-          <RecordsSkeleton />
+          {layout.visible.map((id) => {
+            const Skel = SKELETONS[id]
+            return Skel ? <Skel key={id} /> : null
+          })}
         </div>
       ) : (
-        <div className={GRID}>
-          <OverviewWidget stats={stats} balance={balance} />
-          <BalanceTrendWidget stats={stats} period={period} />
-          <ExpensesWidget stats={stats} onSelect={openCategory} />
-          <SpendingCalendarWidget stats={stats} period={period} />
-          <RecordsWidget
-            stats={stats}
-            onRecord={() => openRecord()}
-            onOpen={(record) => openRecord(record)}
-            categoryById={data.categoryById}
-            accountById={data.accountById}
-            hasAnyAccountData={hasAnyAccountData}
-          />
-          <NatureWidget accountIds={selected} allAccounts={activeAccounts.every((a) => selected.has(a.id))} />
-        </div>
+        <EditableGrid
+          className={GRID}
+          editing={editing}
+          onReorder={(visible) => layout.setOrder([...visible, ...layout.hidden])}
+          onHide={layout.hide}
+          cards={layout.visible.map((id) => ({
+            id,
+            title: titleOf(id),
+            node: {
+              overview: <OverviewWidget stats={stats} balance={balance} />,
+              trend: <BalanceTrendWidget stats={stats} period={period} />,
+              expenses: <ExpensesWidget stats={stats} onSelect={openCategory} />,
+              calendar: <SpendingCalendarWidget stats={stats} period={period} />,
+              records: (
+                <RecordsWidget
+                  stats={stats}
+                  onRecord={() => openRecord()}
+                  onOpen={(record) => openRecord(record)}
+                  categoryById={data.categoryById}
+                  accountById={data.accountById}
+                  hasAnyAccountData={hasAnyAccountData}
+                />
+              ),
+              nature: <NatureWidget accountIds={selected} allAccounts={activeAccounts.every((a) => selected.has(a.id))} />,
+            }[id],
+          }))}
+        />
+      )}
+
+      {!error && editing && layout.hidden.length > 0 && (
+        <section aria-label="Hidden cards" className="flex flex-wrap items-center gap-2 rounded-lg border-2 border-dashed p-4">
+          <span className="mr-2 text-label font-extrabold text-muted-foreground uppercase">Hidden</span>
+          {layout.hidden.map((id) => (
+            <Button key={id} variant="outline" className="h-10" onClick={() => layout.show(id)}>
+              <Eye className="size-4" aria-hidden="true" /> {titleOf(id)}
+            </Button>
+          ))}
+        </section>
+      )}
+
+      {!error && !loading && !editing && (
+        <Button variant="ghost" className="h-10 self-center text-muted-foreground" onClick={() => setEditing(true)}>
+          <LayoutGrid className="size-4" aria-hidden="true" /> Customize dashboard
+        </Button>
       )}
 
       <AccountDialog
