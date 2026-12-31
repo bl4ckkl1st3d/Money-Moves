@@ -180,6 +180,14 @@ export default function Dashboard() {
     })
   }
 
+  // "+N more" → Records with the same period and accounts.
+  const openAllRecords = () => {
+    const allAccounts = activeAccounts.every((a) => selected.has(a.id))
+    navigate('/records', {
+      state: { period: { unit: shown.unit, start: shown.start, end: shown.end }, filters: { accountIds: allAccounts ? [] : [...selected] } },
+    })
+  }
+
   // Switching period keeps the old cards up (dimmed) until the new records arrive, then slides the
   // new numbers in. `shown` is the period whose data is on screen; the picker shows `period` at once.
   const { transactions, loading: txLoading, stale, error: txError } = usePeriodTransactions(period.start, { keepPrevious: true })
@@ -259,6 +267,8 @@ export default function Dashboard() {
               records: (
                 <RecordsWidget
                   stats={stats}
+                  periodLabel={shown.label}
+                  onSeeAll={openAllRecords}
                   onRecord={() => openRecord()}
                   onOpen={(record) => openRecord(record)}
                   categoryById={data.categoryById}

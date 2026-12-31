@@ -5,6 +5,8 @@ import { ArrowDownRight, ArrowUpRight, Minus, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import Widget, { Skeleton, WidgetEmpty, WidgetSkeleton } from './Widget.jsx'
 import Gauge from './Gauge.jsx'
+import AllRecordsDialog from './AllRecordsDialog.jsx'
+import CategoryIcon from '../CategoryIcon.jsx'
 import useViewCount from '../../hooks/useViewCount.js'
 import { CHART_ANIMATION, reducedMotion } from '../../lib/motion.js'
 import { describeRecord } from '../../lib/records.js'
@@ -374,12 +376,37 @@ const SHOWN = 8
 
 const amountTone = (t) => (t.type === 'expense' ? 'text-down' : t.type === 'income' ? 'text-up' : 'text-foreground')
 
-export function RecordsWidget({ stats, onRecord, onOpen, categoryById, accountById, hasAnyAccountData }) {
+export function RecordsWidget({ stats, periodLabel, onRecord, onOpen, onSeeAll, categoryById, accountById, hasAnyAccountData }) {
   const rows = stats.recent.slice(0, SHOWN)
   const more = stats.recent.length - rows.length
+  const [allOpen, setAllOpen] = useState(false)
 
   return (
-    <Widget title="Last records" aside={more > 0 && <span className="text-label font-extrabold text-muted-foreground uppercase">+{more} more</span>}>
+    <Widget
+      title="Last records"
+      aside={
+        more > 0 && (
+          <button
+            type="button"
+            onClick={() => setAllOpen(true)}
+            aria-haspopup="dialog"
+            className="rounded-md text-label font-extrabold text-up uppercase outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            +{more} more
+          </button>
+        )
+      }
+    >
+      <AllRecordsDialog
+        open={allOpen}
+        onOpenChange={setAllOpen}
+        records={stats.recent}
+        periodLabel={periodLabel}
+        categoryById={categoryById}
+        accountById={accountById}
+        onOpen={onOpen}
+        onSeeAll={onSeeAll}
+      />
       {rows.length === 0 ? (
         <WidgetEmpty
           action={
@@ -394,30 +421,33 @@ export function RecordsWidget({ stats, onRecord, onOpen, categoryById, accountBy
         <table className="w-full table-fixed">
           <caption className="sr-only">Most recent records in this period. Select one to edit it.</caption>
           <colgroup>
-            <col className="w-16" />
+            <col className="w-12" />
             <col />
-            <col className="w-32" />
+            <col className="w-28" />
           </colgroup>
           <thead className="sr-only">
-            <tr><th scope="col">Date</th><th scope="col">Record</th><th scope="col">Amount</th></tr>
+            <tr><th scope="col">Category</th><th scope="col">Record</th><th scope="col">Amount</th></tr>
           </thead>
           <tbody>
             {rows.map((t) => {
               const { title, detail } = describeRecord(t, categoryById, accountById)
               return (
-                <tr key={t.id} className="h-10 border-b last:border-0 hover:bg-muted">
-                  <td className="font-mono text-label font-extralight text-muted-foreground tabular-nums">
-                    {format(parseISODate(t.date), 'MMM d')}
+                <tr key={t.id} className="h-14 border-b last:border-0 hover:bg-muted">
+                  <td>
+                    <CategoryIcon record={t} categoryById={categoryById} size="size-8" />
                   </td>
                   <td className="pr-4">
                     <button
                       type="button"
                       onClick={() => onOpen(t)}
                       title={detail ? `${title} · ${detail}` : title}
-                      className="block h-10 w-full truncate text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex h-14 w-full min-w-0 flex-col justify-center text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <span className="font-semibold">{title}</span>
-                      {detail && <span className="text-muted-foreground"> · {detail}</span>}
+                      <span className="w-full truncate font-semibold">{title}</span>
+                      <span className="w-full truncate text-label tracking-normal text-muted-foreground">
+                        <span className="font-mono tabular-nums">{format(parseISODate(t.date), 'MMM d')}</span>
+                        {detail && <> · {detail}</>}
+                      </span>
                     </button>
                   </td>
                   <td className={`text-right font-mono font-extrabold tabular-nums ${amountTone(t)}`}>
