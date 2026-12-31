@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { format } from 'date-fns'
 import { CircleCheck, TriangleAlert } from 'lucide-react'
@@ -6,10 +6,11 @@ import Widget, { Skeleton, WidgetEmpty, WidgetSkeleton } from '../components/das
 import useData from '../hooks/useData.js'
 import usePeriodTransactions from '../hooks/usePeriodTransactions.js'
 import useAccountSelection from '../hooks/useAccountSelection.js'
-import { AHEAD_MONTHS, buildForecast, forecastStart } from '../lib/forecast.js'
+import { AHEAD_MONTHS, AHEAD_OPTIONS, LOOKBACK_MONTHS, LOOKBACK_OPTIONS, buildForecast, forecastStart } from '../lib/forecast.js'
 import { formatBalance, formatCompact, formatCompactMoney, formatSigned, parseISODate } from '../lib/format.js'
 
 const axisTick = { fill: 'var(--muted-foreground)', fontSize: 12, fontFamily: 'var(--font-mono)' }
+const RANGE_KEY = 'mm-forecast-range'
 const tone = (n) => (n < 0 ? 'text-down' : n > 0 ? 'text-up' : '')
 
 /* ------------------------------------------------------------------ accounts */
@@ -56,13 +57,40 @@ function ForecastTooltip({ active, payload, label }) {
   )
 }
 
-function ProjectionWidget({ f }) {
+function Segmented({ label, options, value, onChange, format: fmt }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-label font-extrabold text-muted-foreground uppercase">{label}</span>
+      <div className="flex overflow-hidden rounded-md border-2 border-accent" role="group" aria-label={label}>
+        {options.map((o) => (
+          <button
+            key={o}
+            type="button"
+            aria-pressed={value === o}
+            onClick={() => onChange(o)}
+            className={`h-8 border-l-2 border-accent px-3 font-mono text-label font-extrabold outline-none first:border-l-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+              value === o ? 'bg-accent text-ink' : 'text-up hover:bg-muted'
+            }`}
+          >
+            {fmt(o)}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function ProjectionWidget({ f, range, onRange }) {
   const end = f.final.projected
   return (
     <Widget title="Projected balance" className="xl:col-span-2">
+      <div className="mb-6 flex flex-wrap gap-x-6 gap-y-2">
+        <Segmented label="Project" options={AHEAD_OPTIONS} value={range.ahead} onChange={(ahead) => onRange({ ...range, ahead })} format={(n) => `${n} mo`} />
+        <Segmented label="Based on last" options={LOOKBACK_OPTIONS} value={range.lookback} onChange={(lookback) => onRange({ ...range, lookback })} format={(n) => `${n} mo`} />
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-muted-foreground">By the end of {f.final.label}</p>
+          <p className="text-muted-foreground">By the end of {f.final.full ?? f.final.label}</p>
           <p className={`truncate font-mono text-figure font-extrabold tabular-nums ${end < 0 ? 'text-down' : ''}`}>{formatBalance(end)}</p>
         </div>
         <dl className="grid grid-cols-[auto_auto] gap-x-6 gap-y-1 text-right">
@@ -72,16 +100,22 @@ function ProjectionWidget({ f }) {
           <dd className="font-mono font-extrabold text-down tabular-nums">{formatSigned(-f.avgExpense)}/mo</dd>
           {f.avgTransfers !== 0 && (
             <>
-              <dt className="text-left text-muted-foreground">{f.avgTransfers < 0 ? 'Moved to other accounts' : 'Moved in from other accounts'}</dt>
+              <dt className="text-left text-muted-foreground">{f.avgTransfers < 0 ? 'Regular transfers out' : 'Regular transfers in'}</dt>
               <dd className={`font-mono font-extrabold tabular-nums ${tone(f.avgTransfers)}`}>{formatSigned(f.avgTransfers)}/mo</dd>
             </>
           )}
           <dt className="border-t pt-1 text-left font-semibold">Net per month</dt>
           <dd className={`border-t pt-1 font-mono font-extrabold tabular-nums ${tone(f.monthlyNet)}`}>{formatSigned(f.monthlyNet)}</dd>
+          {f.transfers.oneOffCount > 0 && (
+            <dd className="col-span-2 max-w-72 pt-1 text-left text-label tracking-normal text-muted-foreground">
+              {f.transfers.oneOffCount} one-off transfer{f.transfers.oneOffCount === 1 ? '' : 's'} ({formatSigned(f.transfers.oneOffTotal)}) in
+              this period {f.transfers.oneOffCount === 1 ? 'isn\u2019t' : 'aren\u2019t'} repeated in the projection.
+            </dd>
+          )}
         </dl>
       </div>
 
-      <div className="mt-6 h-64" role="img" aria-label={`Balance for the last ${f.basis.months} months and projected ${AHEAD_MONTHS} months ahead`}>
+      <div className="mt-6 h-64" role="img" aria-label={`Balance for the last ${f.basis.months} months and projected ${range.ahead} months ahead`}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={f.points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <defs>
@@ -270,6 +304,69 @@ function CategoriesWidget({ f }) {
   )
 }
 
+/* ------------------------------------------------------------------ next month */
+
+function NextMonthWidget({ f }) {
+  const x = f.next
+  const max = x.categories[0]?.typical ?? 0
+  const line = 'flex items-baseline justify-between gap-4'
+  return (
+    <Widget title="Next month" aside={<span className="text-label font-extrabold text-muted-foreground uppercase">{x.label}</span>}>
+      <dl className="flex flex-col gap-2">
+        <div className={line}>
+          <dt className="text-muted-foreground">Starting balance (expected)</dt>
+          <dd className={`font-mono font-extrabold tabular-nums ${x.start < 0 ? 'text-down' : ''}`}>{formatBalance(x.start)}</dd>
+        </div>
+        <div className={line}>
+          <dt className="text-muted-foreground">Expected income</dt>
+          <dd className="font-mono font-extrabold text-up tabular-nums">{formatSigned(x.income)}</dd>
+        </div>
+        <div className={line}>
+          <dt className="text-muted-foreground">Expected spending</dt>
+          <dd className="font-mono font-extrabold text-down tabular-nums">{formatSigned(-x.spending)}</dd>
+        </div>
+        {x.transfers !== 0 && (
+          <div className={line}>
+            <dt className="text-muted-foreground">Regular transfers</dt>
+            <dd className={`font-mono font-extrabold tabular-nums ${tone(x.transfers)}`}>{formatSigned(x.transfers)}</dd>
+          </div>
+        )}
+        <div className={`${line} border-t pt-2`}>
+          <dt className="font-semibold">Balance at the end of {x.short}</dt>
+          <dd className={`font-mono text-body font-extrabold tabular-nums ${x.end < 0 ? 'text-down' : ''}`}>{formatBalance(x.end)}</dd>
+        </div>
+      </dl>
+
+      <p className="mt-4 rounded-md bg-muted px-4 py-2">
+        To keep {x.short} normal, spend about <span className="font-mono font-extrabold tabular-nums">{formatBalance(x.perDay)}</span> a day.
+      </p>
+
+      <h3 className="mt-6 mb-2 text-label font-extrabold text-muted-foreground uppercase">Expected spending by category</h3>
+      {x.categories.length === 0 ? (
+        <p className="text-muted-foreground">No spending in the months this is based on.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {x.categories.slice(0, 8).map((c) => (
+            <li key={c.id} className="flex flex-col gap-1">
+              <span className="flex items-baseline justify-between gap-4">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: c.color }} aria-hidden="true" />
+                  <span className="truncate">{c.name}</span>
+                </span>
+                <span className="font-mono font-extrabold tabular-nums">{formatCompactMoney(c.typical)}</span>
+              </span>
+              <span className="block h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                <span className="block h-full rounded-full" style={{ width: `${max ? (c.typical / max) * 100 : 0}%`, backgroundColor: c.color }} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-4 text-label tracking-normal text-muted-foreground">A typical month from your last {f.basis.months} month{f.basis.months === 1 ? '' : 's'}.</p>
+    </Widget>
+  )
+}
+
 /* ------------------------------------------------------------------ page */
 
 export default function Forecast() {
@@ -278,10 +375,28 @@ export default function Forecast() {
   const { selected, toggle, selectAll } = useAccountSelection(accounts)
   const balance = accounts.reduce((sum, a) => (selected.has(a.id) ? sum + a.balance : sum), 0)
 
-  const { transactions, loading, error } = usePeriodTransactions(forecastStart())
+  const [range, setRange] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RANGE_KEY))
+      if (LOOKBACK_OPTIONS.includes(saved?.lookback) && AHEAD_OPTIONS.includes(saved?.ahead)) return saved
+    } catch {
+      /* fall through */
+    }
+    return { lookback: LOOKBACK_MONTHS, ahead: AHEAD_MONTHS }
+  })
+  const changeRange = (next) => {
+    setRange(next)
+    try {
+      localStorage.setItem(RANGE_KEY, JSON.stringify(next))
+    } catch {
+      /* not remembered */
+    }
+  }
+
+  const { transactions, loading, error } = usePeriodTransactions(forecastStart(new Date(), range.lookback))
   const f = useMemo(
-    () => buildForecast(transactions, { balance, accountIds: selected, categoryById: data.categoryById }),
-    [transactions, balance, selected, data.categoryById],
+    () => buildForecast(transactions, { balance, accountIds: selected, categoryById: data.categoryById, lookback: range.lookback, ahead: range.ahead }),
+    [transactions, balance, selected, data.categoryById, range],
   )
 
   if (data.status === 'error' || error) {
@@ -310,7 +425,8 @@ export default function Forecast() {
         </Widget>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ProjectionWidget f={f} />
+          <ProjectionWidget f={f} range={range} onRange={changeRange} />
+          <NextMonthWidget f={f} />
           <ThisMonthWidget f={f} />
           <CategoriesWidget f={f} />
         </div>
