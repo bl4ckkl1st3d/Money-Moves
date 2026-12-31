@@ -183,19 +183,11 @@ export default function Dashboard() {
 
   return (
     <div className="flex flex-col gap-4">
-      {!error && (
-        <AccountsStrip
-          accounts={activeAccounts}
-          loading={data.status === 'loading'}
-          selected={selected}
-          onToggle={toggle}
-          onSelectAll={selectAll}
-          onEdit={(account) => setAccountDialog({ open: true, account })}
-        />
+      {!error && !loading && !editing && (
+        <Button variant="outline" className="h-10 self-end" onClick={() => setEditing(true)}>
+          <LayoutGrid className="size-4" aria-hidden="true" /> Customize dashboard
+        </Button>
       )}
-
-      <PeriodPicker period={period} onChange={setPeriod} />
-
       {editing && (
         <div className="sticky top-16 z-40 flex flex-wrap items-center gap-2 rounded-lg border-2 border-accent bg-surface p-2 pl-4">
           <p className="min-w-0 flex-1 font-semibold">Drag the grip or use the arrows to move cards. Hide the ones you don&apos;t need.</p>
@@ -209,6 +201,19 @@ export default function Dashboard() {
           </Button>
         </div>
       )}
+
+      {!error && (
+        <AccountsStrip
+          accounts={activeAccounts}
+          loading={data.status === 'loading'}
+          selected={selected}
+          onToggle={toggle}
+          onSelectAll={selectAll}
+          onEdit={(account) => setAccountDialog({ open: true, account })}
+        />
+      )}
+
+      <PeriodPicker period={period} onChange={setPeriod} />
 
       {error ? (
         <LoadError error={data.error || txError} />
@@ -258,12 +263,6 @@ export default function Dashboard() {
             </Button>
           ))}
         </section>
-      )}
-
-      {!error && !loading && !editing && (
-        <Button variant="ghost" className="h-10 self-center text-muted-foreground" onClick={() => setEditing(true)}>
-          <LayoutGrid className="size-4" aria-hidden="true" /> Customize dashboard
-        </Button>
       )}
 
       <AccountDialog
