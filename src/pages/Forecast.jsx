@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { format } from 'date-fns'
-import { TriangleAlert } from 'lucide-react'
+import { CircleCheck, TriangleAlert } from 'lucide-react'
 import Widget, { Skeleton, WidgetEmpty, WidgetSkeleton } from '../components/dashboard/Widget.jsx'
 import useData from '../hooks/useData.js'
 import usePeriodTransactions from '../hooks/usePeriodTransactions.js'
@@ -122,15 +122,62 @@ function ProjectionWidget({ f }) {
 
 /* ------------------------------------------------------------------ this month */
 
+// Bar against a typical month. The typical amount sits at 2/3 of the width (scale tops out at 150%),
+// drawn as a tall marker. Up to it the bar is `color`; anything past it is red and striped.
+const METER_MAX = 1.5
+const LINE_AT = (1 / METER_MAX) * 100
+
 function Meter({ value, typical, color }) {
-  // Bar against a typical month; past 100% it fills red.
-  const pct = typical ? Math.min(value / typical, 1.5) / 1.5 : value ? 1 : 0
-  const over = typical ? value > typical : value > 0
+  if (!typical) {
+    return (
+      <div className="relative h-3 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+        {value > 0 && <span className="absolute inset-0 rounded-full" style={{ backgroundColor: color }} />}
+      </div>
+    )
+  }
+  const ratio = value / typical
+  const under = Math.min(ratio, 1) * LINE_AT
+  const over = ratio > 1 ? (Math.min(ratio, METER_MAX) - 1) * LINE_AT : 0
   return (
-    <div className="relative h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-      <span className="absolute inset-y-0 left-0" style={{ width: `${pct * 100}%`, backgroundColor: over ? 'var(--down)' : (color ?? 'var(--up)') }} />
-      {typical > 0 && <span className="absolute inset-y-0 w-0.5 bg-foreground" style={{ left: `${(1 / 1.5) * 100}%` }} />}
+    <div className="relative py-1" aria-hidden="true">
+      <div className="relative h-3 overflow-hidden rounded-full bg-muted">
+        <span className="absolute inset-y-0 left-0" style={{ width: `${under}%`, backgroundColor: color }} />
+        {over > 0 && (
+          <span
+            className="absolute inset-y-0"
+            style={{
+              left: `${LINE_AT}%`,
+              width: `${over}%`,
+              background: 'repeating-linear-gradient(135deg, var(--down) 0 6px, color-mix(in oklab, var(--down) 60%, transparent) 6px 12px)',
+            }}
+          />
+        )}
+      </div>
+      {/* the "typical" line: taller than the bar so it reads even when the bar is full */}
+      <span className="absolute inset-y-0 w-1 -translate-x-1/2 rounded-full bg-foreground" style={{ left: `${LINE_AT}%` }} />
     </div>
+  )
+}
+
+/** "Over by ₱10.7K (7.6× typical)" / "₱600 left before typical" / "Right at typical". */
+function MeterStatus({ value, typical }) {
+  if (!typical) return <p className="text-label tracking-normal text-muted-foreground">No spending here in a typical month</p>
+  const diff = value - typical
+  if (diff > 0) {
+    const ratio = value / typical
+    return (
+      <p className="flex items-center gap-1 text-label font-extrabold tracking-normal text-down">
+        <TriangleAlert className="size-3" aria-hidden="true" />
+        Over by {formatCompactMoney(diff)} ({ratio >= 2 ? `${ratio.toFixed(1)}× typical` : `+${Math.round((ratio - 1) * 100)}%`})
+      </p>
+    )
+  }
+  if (diff === 0) return <p className="text-label font-extrabold tracking-normal text-foreground">Right at typical</p>
+  return (
+    <p className="flex items-center gap-1 text-label font-extrabold tracking-normal text-up">
+      <CircleCheck className="size-3" aria-hidden="true" />
+      {formatCompactMoney(-diff)} left before typical
+    </p>
   )
 }
 
@@ -138,14 +185,15 @@ function ThisMonthWidget({ f }) {
   const m = f.month
   const vs = f.avgExpense ? (m.expectedSpend - f.avgExpense) / f.avgExpense : null
   return (
-    <Widget title={`${m.label} vs a normal month`} aside={<span className="text-label font-extrabold text-muted-foreground uppercase">{m.daysLeft} day{m.daysLeft === 1 ? '' : 's'} left</span>}>
+    <Widget title={`${m.label} vs a normal month`} aside={<span className="text-label font-extrabold text-muted-foreground uppercase">{m.daysLeft === 0 ? 'Last day' : `${m.daysLeft} day${m.daysLeft === 1 ? '' : 's'} left`}</span>}>
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-4">
             <span>Spent so far</span>
             <span className="font-mono font-extrabold text-down tabular-nums">{formatSigned(-m.spentSoFar)}</span>
           </div>
-          <Meter value={m.spentSoFar} typical={f.avgExpense} color="var(--down)" />
+          <Meter value={m.spentSoFar} typical={f.avgExpense} color="var(--up)" />
+          <MeterStatus value={m.spentSoFar} typical={f.avgExpense} />
           <p className="text-muted-foreground">
             On track to spend <span className="font-mono font-extrabold text-foreground tabular-nums">{formatBalance(m.expectedSpend)}</span>
             {vs != null && (
@@ -185,23 +233,37 @@ function ThisMonthWidget({ f }) {
 
 function CategoriesWidget({ f }) {
   const rows = f.categories.slice(0, 8)
+  const overCount = rows.filter((c) => c.typical && c.soFar > c.typical).length
   return (
-    <Widget title="Spending by category" aside={<span className="text-label font-extrabold text-muted-foreground uppercase">so far · typical</span>}>
+    <Widget
+      title="Spending by category"
+      aside={
+        <span className={`text-label font-extrabold uppercase ${overCount ? 'text-down' : 'text-up'}`}>
+          {overCount ? `${overCount} over typical` : 'All within typical'}
+        </span>
+      }
+    >
       {rows.length === 0 ? (
         <WidgetEmpty>No spending in the months this is based on.</WidgetEmpty>
       ) : (
-        <ul className="flex flex-col gap-4">
-          {rows.map((c) => (
-            <li key={c.id} className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: c.color }} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                <span className={`font-mono font-extrabold tabular-nums ${c.typical && c.soFar > c.typical ? 'text-down' : ''}`}>{formatCompactMoney(c.soFar)}</span>
-                <span className="w-20 text-right font-mono text-label text-muted-foreground tabular-nums">{c.typical ? formatCompactMoney(c.typical) : 'new'}</span>
-              </div>
-              <Meter value={c.soFar} typical={c.typical} color={c.color} />
-            </li>
-          ))}
+        <ul className="flex flex-col gap-6">
+          {rows.map((c) => {
+            const isOver = c.typical > 0 && c.soFar > c.typical
+            return (
+              <li key={c.id} className="flex flex-col gap-1">
+                <div className="flex items-baseline gap-2">
+                  <span className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: c.color }} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  <span className={`font-mono font-extrabold tabular-nums ${isOver ? 'text-down' : ''}`}>{formatCompactMoney(c.soFar)}</span>
+                  <span className="font-mono text-label text-muted-foreground tabular-nums">
+                    {c.typical ? `of ${formatCompactMoney(c.typical)}` : 'new'}
+                  </span>
+                </div>
+                <Meter value={c.soFar} typical={c.typical} color={c.color} />
+                <MeterStatus value={c.soFar} typical={c.typical} />
+              </li>
+            )
+          })}
         </ul>
       )}
     </Widget>
