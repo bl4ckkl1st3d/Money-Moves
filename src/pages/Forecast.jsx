@@ -7,6 +7,7 @@ import useData from '../hooks/useData.js'
 import usePeriodTransactions from '../hooks/usePeriodTransactions.js'
 import useAccountSelection from '../hooks/useAccountSelection.js'
 import { AHEAD_MONTHS, AHEAD_OPTIONS, LOOKBACK_MONTHS, LOOKBACK_OPTIONS, buildForecast, forecastStart } from '../lib/forecast.js'
+import { CHART_ANIMATION, reducedMotion } from '../lib/motion.js'
 import { formatBalance, formatCompact, formatCompactMoney, formatSigned, parseISODate } from '../lib/format.js'
 
 const axisTick = { fill: 'var(--muted-foreground)', fontSize: 12, fontFamily: 'var(--font-mono)' }
@@ -80,7 +81,7 @@ function Segmented({ label, options, value, onChange, format: fmt }) {
   )
 }
 
-function ProjectionWidget({ f, range, onRange }) {
+function ProjectionWidget({ f, range, onRange, animKey }) {
   const end = f.final.projected
   return (
     <Widget title="Projected balance" className="xl:col-span-2">
@@ -117,7 +118,7 @@ function ProjectionWidget({ f, range, onRange }) {
 
       <div className="mt-6 h-64" role="img" aria-label={`Balance for the last ${f.basis.months} months and projected ${range.ahead} months ahead`}>
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={f.points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <ComposedChart key={animKey} data={f.points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <defs>
               <linearGradient id="forecastFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="var(--foreground)" stopOpacity={0.24} />
@@ -128,7 +129,7 @@ function ProjectionWidget({ f, range, onRange }) {
             <XAxis dataKey="label" tick={axisTick} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={12} />
             <YAxis tick={axisTick} tickLine={false} axisLine={false} width={48} tickFormatter={formatCompact} allowDecimals={false} />
             <Tooltip content={<ForecastTooltip />} cursor={{ stroke: 'var(--subtle)', strokeDasharray: '4 4' }} />
-            <Area type="monotone" dataKey="actual" stroke="var(--foreground)" strokeWidth={2} fill="url(#forecastFill)" connectNulls={false} isAnimationActive={false} />
+            <Area type="monotone" dataKey="actual" stroke="var(--foreground)" strokeWidth={2} fill="url(#forecastFill)" connectNulls={false} isAnimationActive={!reducedMotion()} {...CHART_ANIMATION} />
             <Line
               type="monotone"
               dataKey="projected"
@@ -137,7 +138,9 @@ function ProjectionWidget({ f, range, onRange }) {
               strokeDasharray="6 6"
               dot={{ r: 4, fill: 'var(--up)', strokeWidth: 0 }}
               connectNulls={false}
-              isAnimationActive={false}
+              isAnimationActive={!reducedMotion()}
+              {...CHART_ANIMATION}
+              animationBegin={700}
             />
           </ComposedChart>
         </ResponsiveContainer>
@@ -425,7 +428,7 @@ export default function Forecast() {
         </Widget>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <ProjectionWidget f={f} range={range} onRange={changeRange} />
+          <ProjectionWidget f={f} range={range} onRange={changeRange} animKey={`${range.lookback}|${range.ahead}|${[...selected].sort().join()}`} />
           <NextMonthWidget f={f} />
           <ThisMonthWidget f={f} />
           <CategoriesWidget f={f} />

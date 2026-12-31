@@ -10,7 +10,7 @@ export default function Widget({ title, aside, className = '', children }) {
         <h2 id={id} className="truncate font-display text-body font-extrabold">{title}</h2>
         {aside}
       </header>
-      <div className="flex flex-1 flex-col pt-6">{children}</div>
+      <div data-widget-body className="flex flex-1 flex-col pt-6">{children}</div>
     </section>
   )
 }

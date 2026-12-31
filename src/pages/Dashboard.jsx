@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
 import { Check, Eye, LayoutGrid, Pencil, Plus, RotateCcw, TriangleAlert, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,7 @@ import AccountDialog from '../components/AccountDialog.jsx'
 import NatureWidget from '../components/dashboard/NatureWidget.jsx'
 import EditableGrid from '../components/dashboard/EditableGrid.jsx'
 import useDashboardLayout from '../hooks/useDashboardLayout.js'
+import usePeriodSlide from '../hooks/usePeriodSlide.js'
 import { formatBalance } from '../lib/format.js'
 import { periodFor } from '../lib/period.js'
 import PeriodPicker from '../components/PeriodPicker.jsx'
@@ -41,6 +42,8 @@ const CARDS = [
   { id: 'nature', title: 'Nature of Spending' },
 ]
 const CARD_IDS = CARDS.map((c) => c.id)
+// Card bodies that slide when the period changes (not Nature of Spending: it has its own range).
+const CARD_SLIDE_TARGETS = '[data-card]:not([data-card="nature"]) [data-widget-body]'
 const titleOf = (id) => CARDS.find((c) => c.id === id)?.title ?? id
 
 function AccountsStrip({ accounts, loading, selected, onToggle, onSelectAll, onEdit }) {
@@ -165,24 +168,33 @@ export default function Dashboard() {
     const allAccounts = activeAccounts.every((a) => selected.has(a.id))
     navigate('/records', {
       state: {
-        period: { unit: period.unit, start: period.start, end: period.end },
+        period: { unit: shown.unit, start: shown.start, end: shown.end },
         filters: { type: 'expense', categoryIds, accountIds: allAccounts ? [] : [...selected] },
       },
     })
   }
 
-  const { transactions, loading: txLoading, error: txError } = usePeriodTransactions(period.start)
+  // Switching period keeps the old cards up (dimmed) until the new records arrive, then slides the
+  // new numbers in. `shown` is the period whose data is on screen; the picker shows `period` at once.
+  const { transactions, loading: txLoading, stale, error: txError } = usePeriodTransactions(period.start, { keepPrevious: true })
+  const [shown, setShown] = useState(period)
+  if (!txLoading && shown !== period) setShown(period) // derived state: adopt the new period once its data is in
   const stats = useMemo(
-    () => dashboardStats(transactions, period, balance, data.categoryById, selected),
-    [transactions, period, balance, data.categoryById, selected],
+    () => dashboardStats(transactions, shown, balance, data.categoryById, selected),
+    [transactions, shown, balance, data.categoryById, selected],
   )
+  // Charts redraw from scratch (and the dials rev) whenever the period or the accounts change.
+  const animKey = `${shown.start}|${shown.end}|${[...selected].sort().join()}`
+  const pageRef = useRef(null)
+  usePeriodSlide(pageRef, period, '[data-period-label]') // label: as soon as you pick
+  usePeriodSlide(pageRef, shown, CARD_SLIDE_TARGETS) // cards: once their new numbers are in
 
   const error = data.status === 'error' || txError
-  const loading = data.status === 'loading' || txLoading
+  const loading = data.status === 'loading' || (txLoading && !stale)
   const hasAnyAccountData = data.accounts.some((a) => a.balance !== 0) || transactions.length > 0
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={pageRef} className="flex flex-col gap-4">
       {!error && !loading && !editing && (
         <Button variant="outline" className="h-10 self-end" onClick={() => setEditing(true)}>
           <LayoutGrid className="size-4" aria-hidden="true" /> Customize dashboard
@@ -226,7 +238,7 @@ export default function Dashboard() {
         </div>
       ) : (
         <EditableGrid
-          className={GRID}
+          className={`${GRID} transition-opacity duration-200 ${stale ? 'opacity-60' : ''}`}
           editing={editing}
           onReorder={(visible) => layout.setOrder([...visible, ...layout.hidden])}
           onHide={layout.hide}
@@ -234,10 +246,10 @@ export default function Dashboard() {
             id,
             title: titleOf(id),
             node: {
-              overview: <OverviewWidget stats={stats} balance={balance} />,
-              trend: <BalanceTrendWidget stats={stats} period={period} />,
-              expenses: <ExpensesWidget stats={stats} onSelect={openCategory} />,
-              calendar: <SpendingCalendarWidget stats={stats} period={period} />,
+              overview: <OverviewWidget stats={stats} animKey={animKey} />,
+              trend: <BalanceTrendWidget stats={stats} period={shown} animKey={animKey} />,
+              expenses: <ExpensesWidget stats={stats} onSelect={openCategory} animKey={animKey} />,
+              calendar: <SpendingCalendarWidget stats={stats} period={shown} />,
               records: (
                 <RecordsWidget
                   stats={stats}
@@ -248,7 +260,7 @@ export default function Dashboard() {
                   hasAnyAccountData={hasAnyAccountData}
                 />
               ),
-              nature: <NatureWidget accountIds={selected} allAccounts={activeAccounts.every((a) => selected.has(a.id))} />,
+              nature: <NatureWidget accountIds={selected} allAccounts={activeAccounts.every((a) => selected.has(a.id))} animKey={animKey} />,
             }[id],
           }))}
         />

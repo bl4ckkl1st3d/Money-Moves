@@ -5,8 +5,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import Widget, { Skeleton, WidgetEmpty } from './Widget.jsx'
 import useData from '../../hooks/useData.js'
 import usePeriodTransactions from '../../hooks/usePeriodTransactions.js'
+import useViewCount from '../../hooks/useViewCount.js'
 import { NATURE_RANGES, natureStats, rangeMonths } from '../../lib/nature.js'
 import { formatBalance, formatCompact, todayISO } from '../../lib/format.js'
+import { CHART_ANIMATION, reducedMotion } from '../../lib/motion.js'
 
 const SERIES = [
   { key: 'must', label: 'Must', color: 'var(--down)' },
@@ -40,7 +42,8 @@ function NatureTooltip({ active, payload }) {
  * categories below. Has its own range (rolling 3/6/12 months or this year), independent of the
  * dashboard period, and follows the dashboard's account selection.
  */
-export default function NatureWidget({ accountIds, allAccounts }) {
+export default function NatureWidget({ accountIds, allAccounts, animKey }) {
+  const [chartRef, seen] = useViewCount()
   const { categoryById } = useData()
   const navigate = useNavigate()
   const [range, setRange] = useState(() => {
@@ -128,9 +131,10 @@ export default function NatureWidget({ accountIds, allAccounts }) {
         <WidgetEmpty>No spending in this range.</WidgetEmpty>
       ) : (
         <>
-          <div className="mt-6 h-56" role="img" aria-label={`Spending per month by nature, ${NATURE_RANGES[range].label.toLowerCase()}`}>
+          <div ref={chartRef} className="mt-6 h-56" role="img" aria-label={`Spending per month by nature, ${NATURE_RANGES[range].label.toLowerCase()}`}>
+            {seen > 0 && (
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stats.byMonth} margin={{ top: 8, right: 0, bottom: 0, left: 0 }} barCategoryGap="16%">
+              <BarChart key={`${range}|${only}|${[...accountIds].sort().join()}|${animKey}|${seen}`} data={stats.byMonth} margin={{ top: 8, right: 0, bottom: 0, left: 0 }} barCategoryGap="16%">
                 <CartesianGrid vertical={false} strokeDasharray="4 4" stroke="var(--border)" />
                 <XAxis dataKey="short" tick={axisTick} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={8} />
                 <YAxis tick={axisTick} tickLine={false} axisLine={false} width={40} tickFormatter={formatCompact} allowDecimals={false} />
@@ -141,12 +145,14 @@ export default function NatureWidget({ accountIds, allAccounts }) {
                     dataKey={s.key}
                     stackId="nature"
                     fill={s.color}
-                    isAnimationActive={false}
+                    isAnimationActive={!reducedMotion()}
+                    {...CHART_ANIMATION}
                     background={i === 0 ? { fill: 'var(--muted)' } : undefined}
                   />
                 ))}
               </BarChart>
             </ResponsiveContainer>
+            )}
           </div>
           <p className="mt-2 flex gap-4 text-label tracking-normal text-muted-foreground">
             {SERIES.map((s) => (

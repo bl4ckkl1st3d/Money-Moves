@@ -152,7 +152,7 @@ export default function PeriodPicker({ period, onChange }) {
             aria-label={`Period: ${period.label}. Choose another`}
             className="flex h-10 w-full max-w-64 items-center justify-center gap-4 rounded-md border bg-muted px-4 outline-none hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span className="truncate">{period.label}</span>
+            <span data-period-label className="truncate">{period.label}</span>
             <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </button>
         </PopoverTrigger>

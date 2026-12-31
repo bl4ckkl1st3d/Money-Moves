@@ -11,6 +11,7 @@ function SortableCard({ id, title, editing, index, count, onMove, onHide, childr
   return (
     <div
       ref={setNodeRef}
+      data-card={id}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={`flex min-w-0 flex-col ${isDragging ? 'relative z-30 opacity-90' : ''}`}
     >

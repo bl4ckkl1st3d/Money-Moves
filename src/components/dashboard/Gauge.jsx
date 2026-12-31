@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+import { reducedMotion } from '../../lib/motion.js'
 // A 240° dial like Wallet's: red (down) on the left, yellow (caution) in the middle, green (up) on the right.
 // `value` is 0..1 (0 = red end, 1 = green end).
 
@@ -22,9 +24,46 @@ const SEGMENTS = [
   { from: 44, to: SWEEP, className: 'stroke-up' },
 ]
 
-export default function Gauge({ value, label, children }) {
+/**
+ * `animKey` changes (new period / accounts) make the needle "rev": it flies up to the redline,
+ * drops back past the value and settles on it, like a car engine. When the new value is lower it
+ * just sweeps left to it (dipping slightly past, then settling). The needle is a vertical line
+ * rotated around the hub, so the motion is a real rotation.
+ */
+export default function Gauge({ value, label, animKey, children }) {
   const angle = -SWEEP + Math.max(0, Math.min(1, value)) * SWEEP * 2
-  const [nx, ny] = point(angle, R - 16)
+  const needle = useRef(null)
+  const shownAngle = useRef(-SWEEP) // where the needle was last time (rest position on first paint)
+
+  useEffect(() => {
+    const el = needle.current
+    const from = shownAngle.current
+    shownAngle.current = angle
+    if (!el?.animate || reducedMotion()) return
+    const rot = (deg) => ({ transform: `rotate(${deg}deg)` })
+    const settle = Math.max(-SWEEP, angle - 10) // it dips just below the value, then settles
+    if (angle < from) {
+      // Going down: sweep straight left, no rev to the redline first.
+      el.animate(
+        [
+          { ...rot(from), easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)' },
+          { ...rot(settle), offset: 0.7, easing: 'ease-in-out' },
+          rot(angle),
+        ],
+        { duration: 800 },
+      )
+      return
+    }
+    el.animate(
+      [
+        { ...rot(from), easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' },
+        { ...rot(SWEEP), offset: 0.38, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' },
+        { ...rot(settle), offset: 0.78, easing: 'ease-in-out' },
+        rot(angle),
+      ],
+      { duration: 1100 },
+    )
+  }, [angle, animKey])
 
   return (
     <figure className="flex min-w-0 flex-col items-center">
@@ -32,7 +71,17 @@ export default function Gauge({ value, label, children }) {
         {SEGMENTS.map((s) => (
           <path key={s.from} d={arc(s.from, s.to)} fill="none" strokeWidth="16" strokeLinecap="round" className={s.className} />
         ))}
-        <line x1={C} y1={C} x2={nx} y2={ny} strokeWidth="8" strokeLinecap="round" className="stroke-foreground transition-all duration-500" />
+        <line
+          ref={needle}
+          x1={C}
+          y1={C}
+          x2={C}
+          y2={C - (R - 16)}
+          strokeWidth="8"
+          strokeLinecap="round"
+          className="stroke-foreground"
+          style={{ transformBox: 'view-box', transformOrigin: `${C}px ${C}px`, transform: `rotate(${angle}deg)` }}
+        />
         <circle cx={C} cy={C} r="8" className="fill-foreground" />
       </svg>
       <figcaption className="mt-2 flex min-w-0 max-w-full flex-col items-center gap-1">

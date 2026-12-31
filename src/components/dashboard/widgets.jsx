@@ -5,6 +5,8 @@ import { ArrowDownRight, ArrowUpRight, Minus, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import Widget, { Skeleton, WidgetEmpty, WidgetSkeleton } from './Widget.jsx'
 import Gauge from './Gauge.jsx'
+import useViewCount from '../../hooks/useViewCount.js'
+import { CHART_ANIMATION, reducedMotion } from '../../lib/motion.js'
 import { describeRecord } from '../../lib/records.js'
 import { formatBalance, formatCompact, formatCompactMoney, formatDate, formatSigned, parseISODate } from '../../lib/format.js'
 
@@ -12,17 +14,18 @@ const tone = (n) => (n < 0 ? 'text-down' : n > 0 ? 'text-up' : '')
 
 /* ---------------------------------------------------------------- Overview (gauges) */
 
-export function OverviewWidget({ stats, balance }) {
+export function OverviewWidget({ stats, animKey }) {
+  const balance = stats.endBalance // balance at the end of the selected period (today for the current one)
   return (
     <Widget title="Overview">
       <div className="grid flex-1 grid-cols-3 items-center gap-4">
-        <Gauge value={stats.gauges.balance} label="Balance">
+        <Gauge value={stats.gauges.balance} label="Balance" animKey={animKey}>
           <span className={tone(balance)}>{formatBalance(balance)}</span>
         </Gauge>
-        <Gauge value={stats.gauges.cashFlow} label="Cash flow">
+        <Gauge value={stats.gauges.cashFlow} label="Cash flow" animKey={animKey}>
           <span className={tone(stats.cashFlow)}>{formatSigned(stats.cashFlow)}</span>
         </Gauge>
-        <Gauge value={stats.gauges.spending} label="Spending">
+        <Gauge value={stats.gauges.spending} label="Spending" animKey={animKey}>
           <span className={stats.expenses ? 'text-down' : ''}>{formatSigned(-stats.expenses)}</span>
         </Gauge>
       </div>
@@ -74,7 +77,8 @@ function ChartTooltip({ active, payload, label }) {
 
 const axisTick = { fill: 'var(--muted-foreground)', fontSize: 12, fontFamily: 'var(--font-mono)' }
 
-export function BalanceTrendWidget({ stats, period }) {
+export function BalanceTrendWidget({ stats, period, animKey }) {
+  const [chartRef, seen] = useViewCount()
   return (
     <Widget title="Balance Trend">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -89,9 +93,10 @@ export function BalanceTrendWidget({ stats, period }) {
           <ChangePill change={stats.change} />
         </div>
       </div>
-      <div className="mt-6 h-48 min-h-48 flex-1" role="img" aria-label={`Balance over ${period.label.toLowerCase()}`}>
+      <div ref={chartRef} className="mt-6 h-48 min-h-48 flex-1" role="img" aria-label={`Balance over ${period.label.toLowerCase()}`}>
+        {seen > 0 && (
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={stats.trend} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <AreaChart key={`${animKey}|${seen}`} data={stats.trend} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <defs>
               <linearGradient id="balanceFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="var(--foreground)" stopOpacity={0.24} />
@@ -109,10 +114,12 @@ export function BalanceTrendWidget({ stats, period }) {
               strokeWidth={2}
               fill="url(#balanceFill)"
               connectNulls={false}
-              isAnimationActive={false}
+              isAnimationActive={!reducedMotion()}
+              {...CHART_ANIMATION}
             />
           </AreaChart>
         </ResponsiveContainer>
+        )}
       </div>
     </Widget>
   )
@@ -137,7 +144,8 @@ export function BalanceTrendSkeleton() {
 
 // One hue (red), stepped by opacity: keeps the palette to ink + emerald + red.
 
-export function ExpensesWidget({ stats, onSelect }) {
+export function ExpensesWidget({ stats, onSelect, animKey }) {
+  const [chartRef, seen] = useViewCount()
   const top = stats.byCategory.slice(0, 5)
   const rest = stats.byCategory.slice(5).reduce((a, c) => a + c.amount, 0)
   const restIds = stats.byCategory.slice(5).map((c) => c.id)
@@ -153,16 +161,18 @@ export function ExpensesWidget({ stats, onSelect }) {
         <WidgetEmpty>There is no spending in the selected time interval.</WidgetEmpty>
       ) : (
         <div className="flex flex-1 flex-wrap items-center gap-6">
-          <div className="relative mx-auto size-40 shrink-0">
+          <div ref={chartRef} className="relative mx-auto size-40 shrink-0">
+            {seen > 0 && (
             <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={slices} dataKey="amount" nameKey="category" innerRadius={56} outerRadius={80} paddingAngle={2} stroke="none" isAnimationActive={false} onClick={(d) => onSelect?.(d.payload ?? d)} className="cursor-pointer">
+              <PieChart key={`${animKey}|${seen}`}>
+                <Pie data={slices} dataKey="amount" nameKey="category" innerRadius={56} outerRadius={80} paddingAngle={2} stroke="none" startAngle={90} endAngle={-270} isAnimationActive={!reducedMotion()} {...CHART_ANIMATION} onClick={(d) => onSelect?.(d.payload ?? d)} className="cursor-pointer">
                   {slices.map((s) => (
                     <Cell key={s.id} fill={s.color} className="cursor-pointer outline-none hover:opacity-80" />
                   ))}
                 </Pie>
               </PieChart>
             </ResponsiveContainer>
+            )}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-label font-extrabold text-muted-foreground uppercase">Spent</span>
               <span className="font-mono font-extrabold tabular-nums">{formatCompactMoney(total)}</span>
