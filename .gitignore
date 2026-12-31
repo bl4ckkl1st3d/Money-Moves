@@ -1,0 +1,17 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*
+!.env.example
+# Firebase Admin SDK / service account keys – never commit these
+*firebase-adminsdk*.json
+serviceAccount*.json
+service-account*.json
+.vercel
+.DS_Store
+npm-debug.log*
+.vscode/*
+!.vscode/extensions.json
+.idea

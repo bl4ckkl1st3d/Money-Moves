@@ -1,0 +1,172 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Dark mode is a class on <html>, set before first paint by the script in index.html */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------
+   Design tokens: see DESIGN.md. Never hard-code hex in components.
+   ------------------------------------------------------------------ */
+@theme {
+  /* Fonts (loaded in main.jsx via @fontsource-variable) */
+  --font-display: "Bricolage Grotesque Variable", sans-serif;
+  --font-sans: "Instrument Sans Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", monospace;
+
+  /* Type scale: 12 → 16 → 48 → 144, line heights on the 8px grid */
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-label--letter-spacing: 0.12em;
+  --text-body: 16px;
+  --text-body--line-height: 24px;
+  --text-display: 48px;
+  --text-display--line-height: 48px;
+  /* Big money figures: 48px, shrinking on phones so ₱138,647.74 fits a 390px card. */
+  --text-figure: clamp(28px, 8.5vw, 48px);
+  --text-figure--line-height: 1.1;
+  --text-hero: clamp(48px, 24vw, 144px);
+  --text-hero--line-height: 1;
+
+  /* Raw palette (constant in both themes): one dominant, one accent, red for negatives */
+  --color-ink: #0f172a;
+  --color-accent: #34d399;
+  --color-accent-ink: #047857;
+  --color-paper: #f5f4ef;
+  --color-ink-2: color-mix(in oklab, #0f172a 65%, #f5f4ef);
+  --color-ink-3: color-mix(in oklab, #0f172a 35%, #f5f4ef);
+  --color-line: color-mix(in oklab, #0f172a 12%, #f5f4ef);
+  --color-negative: #f87171;
+  --color-negative-ink: #b42318;
+
+  /* Radius: controls 8px, nothing bigger on containers */
+  --radius-control: 8px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+
+  /* Shadows: soft drop shadows are banned. Only overlays get one. */
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow: 0 0 #0000;
+  --shadow-md: var(--shadow-overlay);
+  --shadow-lg: var(--shadow-overlay);
+  --shadow-xl: var(--shadow-overlay);
+}
+
+/* ------------------------------------------------------------------
+   Theme-aware roles. Components use THESE (bg-background, text-up…),
+   not the raw palette, so they work in light and dark.
+   ------------------------------------------------------------------ */
+:root {
+  --background: #f5f4ef; /* paper */
+  --foreground: #0f172a; /* ink */
+  --surface: color-mix(in oklab, #f5f4ef 40%, #ffffff);
+  --muted: color-mix(in oklab, #0f172a 8%, #f5f4ef);
+  --muted-foreground: color-mix(in oklab, #0f172a 65%, #f5f4ef);
+  --subtle: color-mix(in oklab, #0f172a 35%, #f5f4ef);
+  --border: color-mix(in oklab, #0f172a 12%, #f5f4ef);
+  --input: color-mix(in oklab, #0f172a 35%, #f5f4ef);
+  --ring: #0f172a;
+  --primary: #0f172a;
+  --primary-foreground: #f5f4ef;
+  --up: #047857; /* accent-ink */
+  --down: #b42318; /* negative-ink */
+  --caution: #f59e0b; /* gauge middle only (user request 2026-12-30) */
+  --shadow-overlay: 0 24px 48px -16px color-mix(in oklab, #0f172a 40%, transparent);
+  --radius: 8px; /* used by sonner */
+  color-scheme: light;
+}
+
+.dark {
+  --background: color-mix(in oklab, #0f172a 80%, #000000);
+  --foreground: #f5f4ef;
+  --surface: #0f172a; /* ink */
+  --muted: color-mix(in oklab, #f5f4ef 10%, #0f172a);
+  --muted-foreground: color-mix(in oklab, #f5f4ef 65%, #0f172a);
+  --subtle: color-mix(in oklab, #f5f4ef 40%, #0f172a);
+  --border: color-mix(in oklab, #f5f4ef 14%, #0f172a);
+  --input: color-mix(in oklab, #f5f4ef 30%, #0f172a);
+  --ring: #f5f4ef;
+  --primary: #f5f4ef;
+  --primary-foreground: #0f172a;
+  --up: #34d399; /* accent */
+  --down: #f87171; /* negative */
+  --caution: #fbbf24;
+  --shadow-overlay: 0 24px 48px -16px color-mix(in oklab, #000000 70%, transparent);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-caution: var(--caution);
+
+  /* shadcn/ui names. shadcn's own "accent" (hover surface) is NOT used: in this
+     repo "accent" means emerald, and ui/ components hover with bg-muted. */
+  --color-card: var(--surface);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent-foreground: var(--color-ink);
+  --color-destructive: var(--down);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Chart series: balance, income, expense, forecast, secondary */
+  --color-chart-1: var(--foreground);
+  --color-chart-2: var(--up);
+  --color-chart-3: var(--down);
+  --color-chart-4: var(--subtle);
+  --color-chart-5: var(--muted-foreground);
+
+  /* DEPRECATED aliases so StatCard keeps working. Remove once it's restyled. */
+  --color-income: var(--up);
+  --color-expense: var(--down);
+  --color-forecast: var(--subtle);
+}
+
+/* Respect phone notches / home indicator */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  /* Prevent iOS zoom on input focus (needs >= 16px) */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

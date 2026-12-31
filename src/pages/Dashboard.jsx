@@ -1,0 +1,208 @@
+import { useMemo, useState } from 'react'
+import { useNavigate, useOutletContext } from 'react-router-dom'
+import { Pencil, Plus, TriangleAlert, Wallet } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  BalanceTrendSkeleton,
+  BalanceTrendWidget,
+  ExpensesSkeleton,
+  ExpensesWidget,
+  OverviewSkeleton,
+  OverviewWidget,
+  RecordsSkeleton,
+  RecordsWidget,
+  SpendingCalendarSkeleton,
+  SpendingCalendarWidget,
+} from '../components/dashboard/widgets.jsx'
+import useData from '../hooks/useData.js'
+import usePeriodTransactions from '../hooks/usePeriodTransactions.js'
+import useAccountSelection from '../hooks/useAccountSelection.js'
+import AccountDialog from '../components/AccountDialog.jsx'
+import { formatBalance } from '../lib/format.js'
+import { periodFor } from '../lib/period.js'
+import PeriodPicker from '../components/PeriodPicker.jsx'
+import { dashboardStats } from '../lib/transactions.js'
+
+// Reference layout: account strip → period switcher → widget grid.
+// Widgets are 3-up on desktop, 2-up on tablets and 1-up on phones (DESIGN.md §6 exception).
+const GRID = 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3'
+
+function AccountsStrip({ accounts, loading, selected, onToggle, onSelectAll, onEdit }) {
+  if (loading) {
+    return (
+      <div className="flex gap-4">
+        <Skeleton className="h-20 w-full md:w-72" />
+      </div>
+    )
+  }
+  const allOn = accounts.every((a) => selected.has(a.id))
+  return (
+    <section aria-label="Accounts" className="flex flex-col gap-2">
+      <div className="flex h-6 items-center justify-between">
+        <h2 className="text-label font-extrabold text-muted-foreground uppercase">
+          Showing {allOn ? 'all accounts' : `${selected.size} of ${accounts.length} account${accounts.length === 1 ? '' : 's'}`}
+        </h2>
+        {accounts.length > 1 && (
+          <button type="button" onClick={onSelectAll} className="text-label font-extrabold text-up uppercase hover:underline">
+            {allOn ? 'Only first' : 'Select all'}
+          </button>
+        )}
+      </div>
+      <ul className="flex snap-x gap-4 overflow-x-auto pb-2">
+        {accounts.map((a) => {
+          const on = selected.has(a.id)
+          return (
+            <li key={a.id} className="relative w-64 shrink-0 snap-start md:w-72">
+              <button
+                type="button"
+                aria-pressed={on}
+                onClick={() => onToggle(a.id)}
+                className={`flex h-20 w-full items-center gap-4 rounded-lg border-2 bg-surface pl-4 pr-12 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring ${on ? 'border-accent' : 'border-border opacity-60'}`}
+              >
+                <span className={`flex size-12 shrink-0 items-center justify-center rounded-md ${on ? 'bg-accent text-ink' : 'bg-muted text-muted-foreground'}`}>
+                  <Wallet className="size-6" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate font-display font-extrabold">{a.name}</span>
+                  <span className={`block truncate font-mono font-extrabold tabular-nums ${a.balance < 0 ? 'text-down' : ''}`}>
+                    {formatBalance(a.balance)}
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onEdit(a)}
+                aria-label={`Edit ${a.name}`}
+                className="absolute top-2 right-2 flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Pencil className="size-4" aria-hidden="true" />
+              </button>
+            </li>
+          )
+        })}
+        <li className="w-64 shrink-0 snap-start md:w-72">
+          <button
+            type="button"
+            onClick={() => onEdit(null)}
+            className="flex h-20 w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-4" aria-hidden="true" /> Add account
+          </button>
+        </li>
+      </ul>
+    </section>
+  )
+}
+
+// Firestore error codes that mean "the project isn't set up yet", with what to do about it.
+const SETUP_HINTS = {
+  'permission-denied': 'Firestore refused access. Publish the rules from firestore.rules in Firebase Console → Firestore Database → Rules.',
+  'not-found': 'The Firestore database doesn\u2019t exist yet. Create it in Firebase Console → Firestore Database.',
+  'failed-precondition': 'Firestore needs an index or setup step. Check the browser console for a link that creates it.',
+  unavailable: 'You\u2019re offline and this device has no saved copy yet. Connect once to load your data.',
+}
+
+function LoadError({ error }) {
+  const hint = SETUP_HINTS[error?.code]
+  return (
+    <div role="alert" className="flex flex-col gap-4 rounded-lg border border-down bg-surface p-6 md:flex-row md:items-center">
+      <TriangleAlert className="size-6 shrink-0 text-down" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="font-display font-extrabold">Couldn't load your records</p>
+        <p className="text-muted-foreground">
+          {hint ?? 'Your data is safe. This is usually a dropped connection or an expired sign-in.'}
+          {error?.code && <span className="ml-2 font-mono text-label">({error.code})</span>}
+        </p>
+      </div>
+      <Button variant="outline" className="h-10 px-4 text-body" onClick={() => window.location.reload()}>
+        Try again
+      </Button>
+    </div>
+  )
+}
+
+export default function Dashboard() {
+  const { openRecord } = useOutletContext()
+  const data = useData()
+  const [period, setPeriod] = useState(() => periodFor('month'))
+  const [accountDialog, setAccountDialog] = useState({ open: false, account: null })
+
+  const activeAccounts = useMemo(() => data.accounts.filter((a) => !a.archived), [data.accounts])
+  const { selected, toggle, selectAll } = useAccountSelection(activeAccounts)
+  const balance = activeAccounts.reduce((sum, a) => (selected.has(a.id) ? sum + a.balance : sum), 0)
+
+  // Expenses Structure slice → Records, filtered to that category (+ its subcategories), period and accounts.
+  const navigate = useNavigate()
+  const openCategory = (slice) => {
+    const groups = new Set(slice.groupIds)
+    const categoryIds = data.categories.filter((c) => groups.has(c.id) || groups.has(c.parentId)).map((c) => c.id)
+    const allAccounts = activeAccounts.every((a) => selected.has(a.id))
+    navigate('/records', {
+      state: {
+        period: { unit: period.unit, start: period.start, end: period.end },
+        filters: { type: 'expense', categoryIds, accountIds: allAccounts ? [] : [...selected] },
+      },
+    })
+  }
+
+  const { transactions, loading: txLoading, error: txError } = usePeriodTransactions(period.start)
+  const stats = useMemo(
+    () => dashboardStats(transactions, period, balance, data.categoryById, selected),
+    [transactions, period, balance, data.categoryById, selected],
+  )
+
+  const error = data.status === 'error' || txError
+  const loading = data.status === 'loading' || txLoading
+  const hasAnyAccountData = data.accounts.some((a) => a.balance !== 0) || transactions.length > 0
+
+  return (
+    <div className="flex flex-col gap-4">
+      {!error && (
+        <AccountsStrip
+          accounts={activeAccounts}
+          loading={data.status === 'loading'}
+          selected={selected}
+          onToggle={toggle}
+          onSelectAll={selectAll}
+          onEdit={(account) => setAccountDialog({ open: true, account })}
+        />
+      )}
+
+      <PeriodPicker period={period} onChange={setPeriod} />
+
+      {error ? (
+        <LoadError error={data.error || txError} />
+      ) : loading ? (
+        <div className={GRID} aria-busy="true" aria-label="Loading dashboard">
+          <OverviewSkeleton />
+          <BalanceTrendSkeleton />
+          <ExpensesSkeleton />
+          <SpendingCalendarSkeleton />
+          <RecordsSkeleton />
+        </div>
+      ) : (
+        <div className={GRID}>
+          <OverviewWidget stats={stats} balance={balance} />
+          <BalanceTrendWidget stats={stats} period={period} />
+          <ExpensesWidget stats={stats} onSelect={openCategory} />
+          <SpendingCalendarWidget stats={stats} period={period} />
+          <RecordsWidget
+            stats={stats}
+            onRecord={() => openRecord()}
+            onOpen={(record) => openRecord(record)}
+            categoryById={data.categoryById}
+            accountById={data.accountById}
+            hasAnyAccountData={hasAnyAccountData}
+          />
+        </div>
+      )}
+
+      <AccountDialog
+        open={accountDialog.open}
+        account={accountDialog.account}
+        onOpenChange={(open) => setAccountDialog((s) => ({ ...s, open }))}
+      />
+    </div>
+  )
+}

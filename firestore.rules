@@ -1,0 +1,93 @@
+rules_version = '2';
+
+// Money Moves v2 (DATABASE.md §6). Every document lives under users/{uid}; only that user can touch it.
+// Money is integer centavos. Keep validations in sync with src/data/ledger.js validateTransaction().
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function str(v, max) {
+      return v is string && v.size() <= max;
+    }
+    function optStr(d, k, max) {
+      return !(k in d) || d[k] == null || str(d[k], max);
+    }
+    function isDate(v) {
+      return v is string && v.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+    function stamps(d) {
+      return (!('createdAt' in d) || d.createdAt is timestamp)
+        && (!('updatedAt' in d) || d.updatedAt is timestamp);
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['displayName', 'currency', 'locale', 'weekStartsOn', 'schemaVersion', 'createdAt'])
+        && str(request.resource.data.get('displayName', ''), 100)
+        && request.resource.data.get('currency', 'PHP') == 'PHP'
+        && request.resource.data.get('schemaVersion', 0) is int;
+
+      match /accounts/{accountId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validAccount(request.resource.data);
+      }
+
+      match /categories/{categoryId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validCategory(request.resource.data);
+      }
+
+      match /transactions/{txId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validTransaction(request.resource.data);
+      }
+    }
+
+    // Deny everything else by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function validAccount(d) {
+      return d.keys().hasOnly(['name', 'type', 'openingBalance', 'openingDate', 'balance', 'icon', 'order', 'archived', 'createdAt', 'updatedAt'])
+        && str(d.name, 40) && d.name.size() > 0
+        && str(d.type, 30)
+        && d.openingBalance is int
+        && d.balance is int
+        && isDate(d.openingDate)
+        && optStr(d, 'icon', 40)
+        && d.order is int
+        && d.archived is bool
+        && stamps(d);
+    }
+
+    function validCategory(d) {
+      return d.keys().hasOnly(['name', 'parentId', 'kind', 'icon', 'order', 'archived'])
+        && str(d.name, 40) && d.name.size() > 0
+        && (d.parentId == null || str(d.parentId, 100))
+        && d.kind in ['income', 'expense']
+        && optStr(d, 'icon', 40)
+        && d.order is int
+        && d.archived is bool;
+    }
+
+    function validTransaction(d) {
+      return d.keys().hasOnly(['type', 'amount', 'date', 'time', 'accountId', 'toAccountId', 'categoryId', 'note', 'goalId', 'recurringId', 'createdAt', 'updatedAt'])
+        && d.type in ['income', 'expense', 'transfer']
+        && d.amount is int && d.amount > 0 && d.amount <= 100000000000
+        && isDate(d.date)
+        && (!('time' in d) || d.time == null || (d.time is string && d.time.matches('^\\d{2}:\\d{2}$')))
+        && str(d.accountId, 100) && d.accountId.size() > 0
+        && optStr(d, 'note', 500)
+        && optStr(d, 'goalId', 100)
+        && optStr(d, 'recurringId', 100)
+        && stamps(d)
+        && (d.type == 'transfer'
+              ? (str(d.toAccountId, 100) && d.toAccountId != d.accountId && d.get('categoryId', null) == null)
+              : (str(d.categoryId, 100) && d.categoryId.size() > 0 && d.get('toAccountId', null) == null));
+    }
+  }
+}
