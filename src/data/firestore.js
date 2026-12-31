@@ -1,6 +1,8 @@
 // Every Firestore read/write for user data (DATABASE.md §1.6). Components never import firebase/firestore.
 import {
+  arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -16,6 +18,8 @@ import { db } from '../lib/firebase.js'
 import { todayISO, toCentavos } from '../lib/format.js'
 import { balanceDelta, computeBalances, validateTransaction } from './ledger.js'
 import { DEFAULT_ACCOUNT_ID, defaultAccount, seedCategories, slug } from './seed.js'
+import { budgetFields, goalEntry, goalFields, goalStatusFor, ruleFields } from './plans.js'
+import { nextAfter, recordFor } from '../lib/recurring.js'
 
 export const SCHEMA_VERSION = 2
 const MAX_BATCH = 400 // Firestore allows 500 writes per batch; leave headroom
@@ -99,6 +103,10 @@ export const listenAccounts = (uid, onData, onError) =>
 export const listenCategories = (uid, onData, onError) =>
   onSnapshot(query(col(uid, 'categories'), orderBy('order')), (s) => onData(s.docs.map(withId)), onError)
 
+export const listenBudgets = (uid, onData, onError) => onSnapshot(col(uid, 'budgets'), (s) => onData(s.docs.map(withId)), onError)
+export const listenGoals = (uid, onData, onError) => onSnapshot(col(uid, 'goals'), (s) => onData(s.docs.map(withId)), onError)
+export const listenRecurring = (uid, onData, onError) => onSnapshot(col(uid, 'recurring'), (s) => onData(s.docs.map(withId)), onError)
+
 /** Transactions dated on/after `startISO` (DATABASE.md §3: only the period on screen is read). */
 export const listenTransactionsSince = (uid, startISO, onData, onError) =>
   onSnapshot(
@@ -118,6 +126,7 @@ const txFields = (t) => ({
   toAccountId: t.type === 'transfer' ? t.toAccountId : null,
   categoryId: t.type === 'transfer' ? null : t.categoryId,
   note: (t.note ?? '').trim(),
+  ...(t.recurringId ? { recurringId: t.recurringId } : {}),
 })
 
 const applyBalances = (batch, uid, delta) =>
@@ -187,6 +196,81 @@ export async function updateAccount(uid, account, { name, type, openingBalance, 
     patch.balance = increment(openingBalance - (account.openingBalance ?? 0))
   }
   batch.update(ref(uid, 'accounts', account.id), patch)
+  return batch.commit()
+}
+
+/* ------------------------------------------------------------------ budgets, goals, recurring */
+
+export async function saveBudget(uid, fields) {
+  const b = budgetFields(fields, todayISO())
+  const batch = writeBatch(db)
+  batch.set(ref(uid, 'budgets', b.categoryId), { ...b, updatedAt: serverTimestamp() })
+  return batch.commit()
+}
+
+export const deleteBudget = (uid, categoryId) => deleteDoc(ref(uid, 'budgets', categoryId))
+
+export async function saveGoal(uid, goal, fields) {
+  const g = goalFields(fields)
+  const batch = writeBatch(db)
+  if (goal) batch.update(ref(uid, 'goals', goal.id), { ...g, status: goalStatusFor({ ...goal, ...g }, goal.saved ?? 0), updatedAt: serverTimestamp() })
+  else batch.set(doc(col(uid, 'goals')), { ...g, saved: 0, status: 'active', log: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+  return batch.commit()
+}
+
+/** Add (amount > 0) or take out (amount < 0) money; `goal` is the live copy, used for the status. */
+export async function moveGoalMoney(uid, goal, entry) {
+  const e = goalEntry(entry, `e_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`)
+  const batch = writeBatch(db)
+  batch.update(ref(uid, 'goals', goal.id), {
+    saved: increment(e.amount),
+    status: goalStatusFor(goal, (goal.saved ?? 0) + e.amount),
+    log: arrayUnion(e),
+    updatedAt: serverTimestamp(),
+  })
+  return batch.commit()
+}
+
+export async function setGoalStatus(uid, goal, status) {
+  const batch = writeBatch(db)
+  batch.update(ref(uid, 'goals', goal.id), { status: status === 'active' ? goalStatusFor({ ...goal, status }, goal.saved ?? 0) : status, updatedAt: serverTimestamp() })
+  return batch.commit()
+}
+
+export const deleteGoal = (uid, goal) => deleteDoc(ref(uid, 'goals', goal.id))
+
+export async function saveRule(uid, rule, fields) {
+  const r = ruleFields(fields, todayISO())
+  const batch = writeBatch(db)
+  if (rule) batch.set(ref(uid, 'recurring', rule.id), { ...r, updatedAt: serverTimestamp() })
+  else batch.set(doc(col(uid, 'recurring')), { ...r, createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+  return batch.commit()
+}
+
+export const deleteRule = (uid, rule) => deleteDoc(ref(uid, 'recurring', rule.id))
+
+/**
+ * Posts occurrences with fixed IDs ({ruleId}_{date}) and moves nextDate, in one batch (DATABASE.md §5).
+ * `known` is the set of record IDs already loaded, so a second device doesn't re-post them.
+ */
+export async function postRule(uid, rule, dates, known = new Set()) {
+  if (!dates.length) return
+  const batch = writeBatch(db)
+  for (const date of dates) {
+    const tx = recordFor(rule, date)
+    if (known.has(tx.id)) continue
+    batch.set(ref(uid, 'transactions', tx.id), { ...txFields(tx), createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+    applyBalances(batch, uid, balanceDelta(null, tx))
+  }
+  const nextDate = nextAfter(rule, dates.at(-1))
+  batch.update(ref(uid, 'recurring', rule.id), { nextDate, active: nextDate ? rule.active : false, updatedAt: serverTimestamp() })
+  return batch.commit()
+}
+
+export async function skipRule(uid, rule, date) {
+  const nextDate = nextAfter(rule, date)
+  const batch = writeBatch(db)
+  batch.update(ref(uid, 'recurring', rule.id), { nextDate, active: nextDate ? rule.active : false, updatedAt: serverTimestamp() })
   return batch.commit()
 }
 

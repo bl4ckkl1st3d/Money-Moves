@@ -14,7 +14,7 @@ import useData from '../hooks/useData.js'
 const labelClass = 'text-label font-extrabold uppercase'
 const field = 'flex flex-col gap-2'
 
-function AccountSelect({ id, value, onChange, accounts, placeholder }) {
+export function AccountSelect({ id, value, onChange, accounts, placeholder }) {
   return (
     <Select value={value ?? ''} onValueChange={onChange}>
       <SelectTrigger id={id} className="h-10 w-full text-body data-[size=default]:h-10">
@@ -32,25 +32,29 @@ function AccountSelect({ id, value, onChange, accounts, placeholder }) {
   )
 }
 
-/** Grouped picker: Vehicle › Fuel. Groups matching the record's direction come first; all are allowed. */
-function CategorySelect({ value, onChange, categories, type }) {
+/**
+ * Grouped picker: Vehicle › Fuel. Groups matching the record's direction come first; all are allowed
+ * unless `onlyKind` is set. `exclude` hides categories (e.g. ones that already have a budget).
+ */
+export function CategorySelect({ id = 'rec-category', value, onChange, categories, type, onlyKind = null, exclude = null }) {
   const groups = useMemo(() => {
-    const tops = categories.filter((c) => !c.parentId && (!c.archived || c.id === value))
-    const kids = (g) => categories.filter((c) => c.parentId === g.id && (!c.archived || c.id === value))
+    const shown = (c) => (!c.archived || c.id === value) && !(exclude?.has(c.id) && c.id !== value)
+    const tops = categories.filter((c) => !c.parentId && (!c.archived || c.id === value) && (!onlyKind || c.kind === onlyKind))
+    const kids = (g) => categories.filter((c) => c.parentId === g.id && shown(c))
     const wanted = type === 'income' ? 'income' : 'expense'
-    return [...tops.filter((g) => g.kind === wanted), ...tops.filter((g) => g.kind !== wanted)].map((g) => ({ group: g, items: kids(g) }))
-  }, [categories, type, value])
+    return [...tops.filter((g) => g.kind === wanted), ...tops.filter((g) => g.kind !== wanted)].map((g) => ({ group: g, items: kids(g), pickable: shown(g) }))
+  }, [categories, type, value, onlyKind, exclude])
 
   return (
     <Select value={value ?? ''} onValueChange={onChange}>
-      <SelectTrigger id="rec-category" className="h-10 w-full text-body data-[size=default]:h-10">
+      <SelectTrigger id={id} className="h-10 w-full text-body data-[size=default]:h-10">
         <SelectValue placeholder="Choose a category" />
       </SelectTrigger>
       <SelectContent className="max-h-96">
-        {groups.map(({ group, items }) => (
+        {groups.map(({ group, items, pickable }) => (
           <SelectGroup key={group.id}>
             <SelectLabel className="text-label font-extrabold text-muted-foreground uppercase">{group.name}</SelectLabel>
-            <SelectItem value={group.id} className="h-10 text-body font-semibold">{group.name}</SelectItem>
+            {pickable && <SelectItem value={group.id} className="h-10 text-body font-semibold">{group.name}</SelectItem>}
             {items.map((c) => (
               <SelectItem key={c.id} value={c.id} className="h-10 pl-6 text-body">{c.name}</SelectItem>
             ))}

@@ -44,6 +44,22 @@ service cloud.firestore {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && validTransaction(request.resource.data);
       }
+
+      // The document ID is the category's ID: one budget per category.
+      match /budgets/{categoryId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validBudget(request.resource.data, categoryId);
+      }
+
+      match /goals/{goalId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validGoal(request.resource.data);
+      }
+
+      match /recurring/{ruleId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validRecurring(request.resource.data);
+      }
     }
 
     // Deny everything else by default.
@@ -72,6 +88,48 @@ service cloud.firestore {
         && optStr(d, 'icon', 40)
         && d.order is int
         && d.archived is bool;
+    }
+
+    function money(v) {
+      return v is int && v > 0 && v <= 100000000000;
+    }
+
+    function validBudget(d, categoryId) {
+      return d.keys().hasOnly(['categoryId', 'limit', 'startMonth', 'updatedAt'])
+        && d.categoryId == categoryId
+        && money(d.limit)
+        && d.startMonth is string && d.startMonth.matches('^\\d{4}-\\d{2}$')
+        && stamps(d);
+    }
+
+    function validGoal(d) {
+      return d.keys().hasOnly(['name', 'target', 'targetDate', 'accountId', 'saved', 'status', 'log', 'createdAt', 'updatedAt'])
+        && str(d.name, 60) && d.name.size() > 0
+        && money(d.target)
+        && (d.targetDate == null || isDate(d.targetDate))
+        && (d.accountId == null || str(d.accountId, 100))
+        && d.saved is int
+        && d.status in ['active', 'achieved', 'archived']
+        && d.log is list && d.log.size() <= 300
+        && stamps(d);
+    }
+
+    function validRecurring(d) {
+      return d.keys().hasOnly(['template', 'freq', 'interval', 'startDate', 'endDate', 'nextDate', 'autoPost', 'active', 'createdAt', 'updatedAt'])
+        && d.template is map
+        && d.template.keys().hasOnly(['type', 'amount', 'accountId', 'toAccountId', 'categoryId', 'note'])
+        && d.template.type in ['income', 'expense', 'transfer']
+        && money(d.template.amount)
+        && str(d.template.accountId, 100)
+        && optStr(d.template, 'note', 500)
+        && d.freq in ['weekly', 'monthly', 'yearly']
+        && d.interval is int && d.interval >= 1 && d.interval <= 52
+        && isDate(d.startDate)
+        && (d.endDate == null || isDate(d.endDate))
+        && (d.nextDate == null || isDate(d.nextDate))
+        && d.autoPost is bool
+        && d.active is bool
+        && stamps(d);
     }
 
     function validTransaction(d) {

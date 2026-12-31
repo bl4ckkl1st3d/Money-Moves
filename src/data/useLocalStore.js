@@ -4,17 +4,22 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { balanceDelta, byNewest, computeBalances, validateTransaction } from './ledger.js'
 import { planWalletImport } from './importWallet.js'
 import { defaultAccount, seedCategories } from './seed.js'
+import { budgetFields, goalEntry, goalFields, goalStatusFor, ruleFields } from './plans.js'
 import { todayISO } from '../lib/format.js'
+import { MAX_LOG } from '../lib/goals.js'
+import { nextAfter, recordFor } from '../lib/recurring.js'
 
 const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
 
-export const emptyDb = () => ({ version: 2, accounts: [defaultAccount(todayISO())], categories: seedCategories(), transactions: [] })
+const PLAN_DEFAULTS = { budgets: [], goals: [], recurring: [] }
+
+export const emptyDb = () => ({ version: 2, accounts: [defaultAccount(todayISO())], categories: seedCategories(), transactions: [], ...PLAN_DEFAULTS })
 
 export function loadDb(key) {
   try {
     const raw = localStorage.getItem(key)
     const db = raw ? JSON.parse(raw) : null
-    if (db?.version === 2 && Array.isArray(db.transactions)) return db
+    if (db?.version === 2 && Array.isArray(db.transactions)) return { ...PLAN_DEFAULTS, ...db } // saves from before plans existed
   } catch (err) {
     console.error('Could not read saved data', err)
   }
@@ -69,6 +74,7 @@ export default function useLocalStore({ initial, storageKey = null, status = 're
         toAccountId: draft.type === 'transfer' ? draft.toAccountId : null,
         categoryId: draft.type === 'transfer' ? null : draft.categoryId,
         note: (draft.note ?? '').trim(),
+        ...(draft.recurringId ? { recurringId: draft.recurringId } : {}),
       }
     }
     const recalc = (s) => {
@@ -134,6 +140,76 @@ export default function useLocalStore({ initial, storageKey = null, status = 're
               next.openingBalance = patch.openingBalance
             }
             return next
+          }),
+        })),
+
+      // ---- budgets (one per category, id = categoryId)
+      budgets: db.budgets ?? [],
+      saveBudget: async (fields) => {
+        const b = budgetFields(fields, todayISO())
+        return write((s) => ({ ...s, budgets: [...(s.budgets ?? []).filter((x) => x.id !== b.categoryId), { ...b, id: b.categoryId }] }))
+      },
+      deleteBudget: async (categoryId) => write((s) => ({ ...s, budgets: (s.budgets ?? []).filter((x) => x.id !== categoryId) })),
+
+      // ---- goals
+      goals: db.goals ?? [],
+      saveGoal: async (goal, fields) => {
+        const g = goalFields(fields)
+        return write((s) => ({
+          ...s,
+          goals: goal
+            ? s.goals.map((x) => (x.id === goal.id ? { ...x, ...g, status: goalStatusFor({ ...x, ...g }, x.saved) } : x))
+            : [...(s.goals ?? []), { ...g, id: newId('goal'), saved: 0, status: 'active', log: [], createdAt: todayISO() }],
+        }))
+      },
+      moveGoalMoney: async (goal, entry) => {
+        const e = goalEntry(entry, newId('e'))
+        return write((s) => ({
+          ...s,
+          goals: s.goals.map((x) => {
+            if (x.id !== goal.id) return x
+            const saved = (x.saved ?? 0) + e.amount
+            return { ...x, saved, status: goalStatusFor(x, saved), log: [e, ...(x.log ?? [])].slice(0, MAX_LOG) }
+          }),
+        }))
+      },
+      setGoalStatus: async (goal, status) =>
+        write((s) => ({ ...s, goals: s.goals.map((x) => (x.id === goal.id ? { ...x, status: status === 'active' ? goalStatusFor({ ...x, status }, x.saved) : status } : x)) })),
+      deleteGoal: async (goal) => write((s) => ({ ...s, goals: s.goals.filter((x) => x.id !== goal.id) })),
+
+      // ---- recurring rules
+      recurring: db.recurring ?? [],
+      saveRule: async (rule, fields) => {
+        const r = ruleFields(fields, todayISO())
+        return write((s) => ({
+          ...s,
+          recurring: rule ? s.recurring.map((x) => (x.id === rule.id ? { ...x, ...r } : x)) : [...(s.recurring ?? []), { ...r, id: newId('rule') }],
+        }))
+      },
+      deleteRule: async (rule) => write((s) => ({ ...s, recurring: s.recurring.filter((x) => x.id !== rule.id) })),
+      /** Post the given occurrence dates (ascending) as records, then move nextDate past the last one. */
+      postRule: async (rule, dates) =>
+        write((s) => {
+          const current = s.recurring.find((x) => x.id === rule.id)
+          if (!current || !dates.length) return s
+          const have = new Set(s.transactions.map((t) => t.id))
+          const fresh = dates.map((d) => recordFor(current, d)).filter((t) => !have.has(t.id)) // fixed IDs: never twice
+          const accounts = fresh.reduce((acc, t) => moveBalances(acc, balanceDelta(null, t)), s.accounts)
+          const nextDate = nextAfter(current, dates.at(-1))
+          return {
+            ...s,
+            accounts,
+            transactions: [...s.transactions, ...fresh],
+            recurring: s.recurring.map((x) => (x.id === rule.id ? { ...x, nextDate, active: nextDate ? x.active : false } : x)),
+          }
+        }),
+      skipRule: async (rule, date) =>
+        write((s) => ({
+          ...s,
+          recurring: s.recurring.map((x) => {
+            if (x.id !== rule.id) return x
+            const nextDate = nextAfter(x, date)
+            return { ...x, nextDate, active: nextDate ? x.active : false }
           }),
         })),
 

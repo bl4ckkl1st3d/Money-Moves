@@ -20,6 +20,7 @@ import usePeriodTransactions from '../hooks/usePeriodTransactions.js'
 import useAccountSelection from '../hooks/useAccountSelection.js'
 import AccountDialog from '../components/AccountDialog.jsx'
 import NatureWidget from '../components/dashboard/NatureWidget.jsx'
+import { BudgetsWidget, GoalsWidget, UpcomingWidget } from '../components/dashboard/PlanWidgets.jsx'
 import EditableGrid from '../components/dashboard/EditableGrid.jsx'
 import useDashboardLayout from '../hooks/useDashboardLayout.js'
 import usePeriodSlide from '../hooks/usePeriodSlide.js'
@@ -40,10 +41,15 @@ const CARDS = [
   { id: 'calendar', title: 'Spending calendar' },
   { id: 'records', title: 'Last records' },
   { id: 'nature', title: 'Nature of Spending' },
+  { id: 'budgets', title: 'Budgets' },
+  { id: 'upcoming', title: 'Upcoming' },
+  { id: 'goals', title: 'Savings goals' },
 ]
 const CARD_IDS = CARDS.map((c) => c.id)
-// Card bodies that slide when the period changes (not Nature of Spending: it has its own range).
-const CARD_SLIDE_TARGETS = '[data-card]:not([data-card="nature"]) [data-widget-body]'
+// Card bodies that slide when the period changes (not the cards with their own range: Nature, and the
+// Plan cards, which always show this month / today).
+const OWN_RANGE = ['nature', 'budgets', 'upcoming', 'goals']
+const CARD_SLIDE_TARGETS = `[data-card]${OWN_RANGE.map((id) => `:not([data-card="${id}"])`).join('')} [data-widget-body]`
 const titleOf = (id) => CARDS.find((c) => c.id === id)?.title ?? id
 
 function AccountsStrip({ accounts, loading, selected, onToggle, onSelectAll, onEdit }) {
@@ -260,6 +266,9 @@ export default function Dashboard() {
                   hasAnyAccountData={hasAnyAccountData}
                 />
               ),
+              budgets: <BudgetsWidget />,
+              upcoming: <UpcomingWidget />,
+              goals: <GoalsWidget />,
               nature: <NatureWidget accountIds={selected} allAccounts={activeAccounts.every((a) => selected.has(a.id))} animKey={animKey} />,
             }[id],
           }))}

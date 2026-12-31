@@ -35,6 +35,9 @@ export const formatSigned = (centavos, type) => {
 /** Short money for tight spots: ₱1.2K. */
 export const formatCompactMoney = (centavos) => compactMoneyFmt.format(pesos(centavos))
 
+/** Full amount under ₱10,000 (₱42.50), compact from there (₱13.7K): for tight rows. */
+export const formatShortMoney = (centavos) => (Math.abs(centavos) >= 1_000_000 ? formatCompactMoney(centavos) : formatMoney(centavos))
+
 /** Short axis label from centavos: 12.4K, 1.2M. */
 export const formatCompact = (centavos) => compactFmt.format(pesos(centavos))
 

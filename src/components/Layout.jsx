@@ -8,11 +8,13 @@ import BottomNav from './BottomNav.jsx'
 import RecordSheet from './RecordSheet.jsx'
 import ThemeToggle from './ThemeToggle.jsx'
 import { NAV_ITEMS } from './nav-items.js'
+import useRecurringPoster from '../hooks/useRecurringPoster.js'
 
 const recordButton = 'bg-accent text-ink hover:bg-accent/90 font-semibold'
 
 export default function Layout() {
   const { pathname } = useLocation()
+  useRecurringPoster() // adds due recurring records (DATABASE.md §5)
   const [sheet, setSheet] = useState({ open: false, record: null })
   const openRecord = (record = null) => setSheet({ open: true, record })
   const title = NAV_ITEMS.find((i) => i.to === pathname)?.label ?? 'Money Moves'

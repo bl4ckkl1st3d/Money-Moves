@@ -45,6 +45,9 @@ export default function DataProvider({ children }) {
       store.listenUser(uid, set('profile'), fail),
       store.listenAccounts(uid, set('accounts'), fail),
       store.listenCategories(uid, set('categories'), fail),
+      store.listenBudgets(uid, set('budgets'), fail),
+      store.listenGoals(uid, set('goals'), fail),
+      store.listenRecurring(uid, set('recurring'), fail),
     ]
     return () => subs.forEach((unsub) => unsub())
   }, [uid, ready])
@@ -82,6 +85,19 @@ export default function DataProvider({ children }) {
       planImport: (text) => planWalletImport(text, { accounts, categories }, todayISO()),
       applyImport: (plan) => store.applyImport(uid, plan),
       recalculate: () => store.recalculateBalances(uid),
+      budgets: (mine && live.budgets) || [],
+      saveBudget: (fields) => store.saveBudget(uid, fields),
+      deleteBudget: (categoryId) => store.deleteBudget(uid, categoryId),
+      goals: (mine && live.goals) || [],
+      saveGoal: (goal, fields) => store.saveGoal(uid, goal, fields),
+      moveGoalMoney: (goal, entry) => store.moveGoalMoney(uid, goal, entry),
+      setGoalStatus: (goal, status) => store.setGoalStatus(uid, goal, status),
+      deleteGoal: (goal) => store.deleteGoal(uid, goal),
+      recurring: (mine && live.recurring) || [],
+      saveRule: (rule, fields) => store.saveRule(uid, rule, fields),
+      deleteRule: (rule) => store.deleteRule(uid, rule),
+      postRule: (rule, dates, known) => store.postRule(uid, rule, dates, known),
+      skipRule: (rule, date) => store.skipRule(uid, rule, date),
     }
   }, [uid, ready, setup, live, subscribeTransactions])
 

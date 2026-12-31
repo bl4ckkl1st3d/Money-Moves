@@ -5,7 +5,7 @@ import { NAV_ITEMS } from './nav-items.js'
 export default function BottomNav() {
   return (
     <nav aria-label="Main" className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t bg-surface md:hidden">
-      <ul className="grid grid-cols-4">
+      <ul className="grid grid-cols-5">
         {NAV_ITEMS.filter((i) => i.mobile).map(({ to, label, icon: Icon }) => (
           <li key={to}>
             <NavLink
