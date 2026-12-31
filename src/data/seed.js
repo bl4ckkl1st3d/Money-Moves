@@ -90,3 +90,47 @@ export function categoryColor(group, index = 0) {
   const name = typeof group === 'string' ? group : group?.name
   return CATEGORY_COLORS[name] ?? FALLBACK_COLORS[index % FALLBACK_COLORS.length]
 }
+
+// "Nature of spending" (Wallet-style): every expense category is a Must, a Need or a Want.
+// Defaults by category name; a category doc may override with its own `nature` field later.
+// A subcategory not listed falls back to its group's nature, and anything unknown counts as a Want.
+export const NATURES = ['must', 'need', 'want']
+const DEFAULT_NATURE = {
+  // must: keeps the lights on
+  Housing: 'must',
+  'Energy, utilities': 'must',
+  Groceries: 'must',
+  Transportation: 'must',
+  'Public transport': 'must',
+  Fuel: 'must',
+  'Health care, doctor': 'must',
+  Internet: 'must',
+  'Financial expenses': 'must',
+  'Loans, interests': 'must',
+  'Charges, Fees': 'must',
+  // need: useful, but how much is up to you
+  'Food & Drinks': 'need',
+  'Restaurant, fast-food': 'need',
+  Vehicle: 'need',
+  'Vehicle maintenance': 'need',
+  Parking: 'need',
+  'Clothes & Footwear': 'need',
+  'Stationery, tools': 'need',
+  'Communication, PC': 'need',
+  'Software, apps, games': 'need',
+  'Books, audio, subscriptions': 'need',
+  'Active sport, fitness': 'need',
+  'Wellness, beauty': 'need',
+  Investments: 'need',
+  'Financial investments': 'need',
+  // want: everything else (bar, gifts, trips, hobbies, gadgets…)
+}
+
+/** 'must' | 'need' | 'want' for a category doc (sub → own name, then its group). */
+export function natureOf(category, categoryById) {
+  if (!category) return 'want'
+  if (category.nature) return category.nature
+  if (DEFAULT_NATURE[category.name]) return DEFAULT_NATURE[category.name]
+  const group = category.parentId ? categoryById.get(category.parentId) : null
+  return group?.nature ?? DEFAULT_NATURE[group?.name] ?? 'want'
+}

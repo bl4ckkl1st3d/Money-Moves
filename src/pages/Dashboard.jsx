@@ -19,6 +19,7 @@ import useData from '../hooks/useData.js'
 import usePeriodTransactions from '../hooks/usePeriodTransactions.js'
 import useAccountSelection from '../hooks/useAccountSelection.js'
 import AccountDialog from '../components/AccountDialog.jsx'
+import NatureWidget from '../components/dashboard/NatureWidget.jsx'
 import { formatBalance } from '../lib/format.js'
 import { periodFor } from '../lib/period.js'
 import PeriodPicker from '../components/PeriodPicker.jsx'
@@ -195,6 +196,7 @@ export default function Dashboard() {
             accountById={data.accountById}
             hasAnyAccountData={hasAnyAccountData}
           />
+          <NatureWidget accountIds={selected} allAccounts={activeAccounts.every((a) => selected.has(a.id))} />
         </div>
       )}
 
