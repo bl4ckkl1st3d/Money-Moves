@@ -1,6 +1,6 @@
 # DATABASE.md: Money Moves data architecture (v2, draft)
 
-Status (2026-12-30): **implemented:** user doc, accounts (stored `balance`), two-level categories, transactions incl. **transfers** and `time`, v1 migration, Wallet CSV import, Recalculate balances, security rules. **Not yet:** budgets, goals, recurring (their collections are denied by the rules until built), and the composite indexes in §7 (no current query needs them).
+Status (2026-12-30): **implemented:** user doc, accounts (stored `balance`), two-level categories, transactions incl. **transfers** and `time`, v1 migration, Wallet CSV import, Recalculate balances, security rules. **Implemented 2026-12-31:** budgets, goals, recurring (Plan page; `src/data/plans.js` validation, `src/lib/budgets.js` / `goals.js` / `recurring.js` math, rules `validBudget` / `validGoal` / `validRecurring`; **re-publish `firestore.rules`** before switching to Firestore). **Not yet:** the composite indexes in §7 (no current query needs them).
 
 **Testing mode (2026-12-30, user request):** Firestore reads and writes are switched off by default. `DATA_BACKEND` in `src/config.js` reads `VITE_DATA_BACKEND` and defaults to `'local'`, which uses `LocalDataProvider` → `src/data/useLocalStore.js`: the same data shape and the same `DataContext` API, held in memory and saved to **localStorage** under `money-moves:v2:{uid}`. localStorage is used instead of cookies, because cookies hold about 4KB and the imported records alone are tens of KB. Data stays in that one browser. Put `VITE_DATA_BACKEND=firestore` in `.env.local` and restart the dev server to use Firestore again. Back up first from **Imports → Export all records**, then import that CSV once you're on Firestore; record IDs are deterministic, so nothing duplicates.
 
@@ -138,7 +138,9 @@ Spending against the budget is the sum of this month's expense transactions in t
 | `saved` | int | **Stored total** of contributions |
 | `status` | `'active'` \| `'achieved'` \| `'archived'` | |
 
-**How contributions work:** contributing is a *transfer into the goal's account* tagged with `goalId`, e.g. ₱2,000 from BPI to Savings for "Emergency fund". It adds to `saved`. A transfer *out of* that account tagged with the goal subtracts. Several goals can share one savings account.
+**As built (2026-12-31): goals are earmarks.** "Add money" / "Take out" changes `saved` and appends `{ id, date, amount, note }` to a `log` array on the goal (max 300); it does not create a transaction. `accountId` is optional and only says where the money is kept, so the Plan page warns when that account's balance is below its goals' `saved`. Reaching `target` sets `status: 'achieved'`. The transfer design below is kept for a later version.
+
+**Original design:** contributing is a *transfer into the goal's account* tagged with `goalId`, e.g. ₱2,000 from BPI to Savings for "Emergency fund". It adds to `saved`. A transfer *out of* that account tagged with the goal subtracts. Several goals can share one savings account.
 
 ### `recurring/{ruleId}`
 | Field | Type | Notes |
@@ -150,6 +152,8 @@ Spending against the budget is the sum of this month's expense transactions in t
 | `startDate`, `endDate` | `'YYYY-MM-DD'` / null | |
 | `nextDate` | `'YYYY-MM-DD'` | Next occurrence not yet posted |
 | `autoPost` | bool | `true`: posted automatically. `false`: shows as "due, confirm?" |
+
+As built: `freq` is `weekly` / `monthly` / `yearly` (no daily). Monthly repeats on `startDate`'s day, and a 31st falls on the last day of shorter months, so there is no separate `dayOfMonth`. `nextDate` is set to the first occurrence **on or after today** when a rule is saved: a start date in the past only anchors the schedule, so a rule never back-fills over imported history. `nextDate: null` with `active: false` means the rule has ended.
 | `active` | bool | |
 
 ---
